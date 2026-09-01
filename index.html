@@ -142,7 +142,7 @@ td.num,th.num{text-align:right}
     </div>
     <div class="charts">
       <div class="panel"><h2>Asset Allocation</h2><div class="chart-box"><canvas id="pieChart"></canvas></div></div>
-      <div class="panel"><h2>Net Worth Trend</h2><div class="chart-box"><canvas id="lineChart"></canvas></div></div>
+      <div class="panel"><h2>Net Worth Trend <button class="btn btn-sm btn-ghost" onclick="openSnapModal()">+ Snapshot</button></h2><div class="chart-box"><canvas id="lineChart"></canvas></div></div>
     </div>
     <div class="panel"><h2>Assets <button class="btn btn-sm" onclick="openAssetModal()">+ Add Asset</button></h2><div class="table-wrap"><table id="assetTable"></table></div></div>
     <div class="panel"><h2>Liabilities <button class="btn btn-sm" onclick="openLiabModal()">+ Add Liability</button></h2><div class="table-wrap"><table id="liabTable"></table></div></div>
@@ -210,6 +210,23 @@ td.num,th.num{text-align:right}
     <div class="panel"><h2>Rebalancing Actions</h2><div class="table-wrap"><table id="rebTable"></table></div></div>
   </div>
 
+  <div id="tab-returns" class="hidden">
+    <div class="stats">
+      <div class="stat hero"><div class="lbl">Portfolio XIRR</div><div class="val" id="xrAll">—</div><div class="sub">investments only · money-weighted</div></div>
+      <div class="stat"><div class="lbl">Mutual Funds</div><div class="val" id="xrMF">—</div><div class="sub" id="xrMFsub"></div></div>
+      <div class="stat"><div class="lbl">Equity</div><div class="val" id="xrEq">—</div><div class="sub" id="xrEqsub"></div></div>
+      <div class="stat"><div class="lbl">Retirement</div><div class="val" id="xrRet">—</div><div class="sub" id="xrRetsub"></div></div>
+    </div>
+    <div class="alert" id="xrNote"></div>
+    <div class="panel"><h2>Returns by Segment</h2><div class="table-wrap"><table id="xrTable"></table></div></div>
+    <div class="panel"><h2>Cash Flow Ledger <button class="btn btn-sm" onclick="openCflModal()">+ Add Cash Flow</button></h2>
+      <div class="note" style="margin-bottom:10px">XIRR is money-weighted: it accounts for <b>when</b> each rupee went in, which a simple gain % cannot. Money <b>into</b> the portfolio is stored as negative, money <b>out</b> as positive. The current value of each segment is added automatically as the closing inflow — never enter that here.</div>
+      <div class="table-wrap"><table id="cflTable"></table></div></div>
+    <div class="panel"><h2>Net Worth Snapshots <button class="btn btn-sm" onclick="openSnapModal()">+ Add Snapshot</button></h2>
+      <div class="note" style="margin-bottom:10px">One row per sync. Add a dated row to record a past month by hand — a manual entry is never overwritten by the automatic daily snapshot.</div>
+      <div class="table-wrap"><table id="snapTable"></table></div></div>
+  </div>
+
   <div id="tab-notes" class="hidden">
     <div class="panel"><h2>Decision Log <button class="btn btn-sm" onclick="openNoteModal()">+ Add Note</button></h2>
       <div id="notesBox"></div></div>
@@ -275,6 +292,27 @@ td.num,th.num{text-align:right}
   <div class="err" id="cgErr"></div>
 </div></div>
 
+<div id="snapModal" class="modal-bg hidden"><div class="modal">
+  <h3>Add / Update Snapshot</h3>
+  <label>Date</label><input id="sDate" type="date">
+  <label>Total Assets (&#8377;)</label><input id="sAssets" type="number" step="0.01">
+  <label>Total Liabilities (&#8377;)</label><input id="sLiab" type="number" step="0.01">
+  <div class="note" style="margin:8px 0">Prefilled with your live totals. Change the date and the figures to record a past month.</div>
+  <div class="modal-btns"><button class="btn" onclick="saveSnap()">Save</button><button class="btn btn-ghost" onclick="closeModals()">Cancel</button></div>
+  <div class="err" id="sErr"></div>
+</div></div>
+
+<div id="cflModal" class="modal-bg hidden"><div class="modal">
+  <h3>Add Cash Flow</h3>
+  <label>Date</label><input id="cflDate" type="date">
+  <label>Segment</label><select id="cflSeg"></select>
+  <label>Direction</label><select id="cflDir"><option value="in">Money in — invested</option><option value="out">Money out — redeemed / sold</option></select>
+  <label>Amount (&#8377;)</label><input id="cflAmt" type="number" step="0.01" placeholder="enter a positive number">
+  <label>Note</label><input id="cflNote" placeholder="e.g. SIP instalment, lump sum, redemption">
+  <div class="modal-btns"><button class="btn" onclick="saveCfl()">Save</button><button class="btn btn-ghost" onclick="closeModals()">Cancel</button></div>
+  <div class="err" id="cflErr"></div>
+</div></div>
+
 <div id="noteModal" class="modal-bg hidden"><div class="modal">
   <h3>Add Decision Note</h3>
   <label>Title</label><input id="nTitle" placeholder="e.g. Started weekly STP into smallcap">
@@ -309,7 +347,7 @@ const INC_CATS = ["Salary","Bonus / Incentive","Interest","Dividend","Rental","F
 const COLORS = ["#0969da","#1a7f37","#9a6700","#8250df","#bc4c00","#cf222e","#1b7c83","#59636e","#bf3989","#57606a"];
 const DATA_FILE = "data.json";
 const TABS = [["overview","&#128200; Overview"],["spend","&#128179; Expenditure"],["flow","&#128184; Cash Flow"],["bills","&#128197; Bills & Dues"],
-              ["tax","&#127963; Tax"],["alloc","&#9878; Allocation"],["notes","&#128221; Notes"],["goals","&#127919; Goals"],["settings","&#9881; Settings"]];
+              ["tax","&#127963; Tax"],["alloc","&#9878; Allocation"],["returns","&#128200; Returns"],["notes","&#128221; Notes"],["goals","&#127919; Goals"],["settings","&#9881; Settings"]];
 
 let sessionPw = null, gh = null, fileSha = null, saveTimer = null;
 let data = { assets: [], liabilities: [], snapshots: [], lastUpdated: null };
@@ -421,6 +459,8 @@ async function saveData(retry){
 function snapshotToday(){
   const today = new Date().toISOString().slice(0,10);
   const t = totals();
+  const held = (data.snapshots||[]).find(s=>s.date===today && s.manual);
+  if(held) return;   // a hand-entered figure for today wins over the automatic one
   data.snapshots = (data.snapshots||[]).filter(s=>s.date!==today);
   data.snapshots.push({date:today, assets:t.assets, liabilities:t.liab, netWorth:t.net});
   data.snapshots.sort((a,b)=>a.date.localeCompare(b.date));
@@ -453,6 +493,9 @@ function normalizeData(){
   data.goals.savingsRate=data.goals.savingsRate||{targetPct:40};
   data.goals.emergencyFund=data.goals.emergencyFund||{target:300000,monthlyExpenseBasis:50000};
   data.goals.retirement=data.goals.retirement||{corpus:50000000,by:"2055-01-01"};
+  data.cashflows=data.cashflows||{note:"Dated money in and out of the portfolio, used for XIRR. NEGATIVE = money you put in; POSITIVE = money you took out.",segments:{},items:[]};
+  data.cashflows.segments=data.cashflows.segments||{};
+  data.cashflows.items=data.cashflows.items||[];
   data.version=3;
 }
 
@@ -477,7 +520,7 @@ function byMonth(){ const m={}; expensesOnly().forEach(e=>{const k=(e.date||"").
 
 /* ================= RENDER ================= */
 function render(){ renderStats(); renderAssets(); renderLiabs(); renderCharts(); renderSpend();
-  renderFlow(); renderBills(); renderTax(); renderAlloc(); renderNotes(); renderGoals(); }
+  renderFlow(); renderBills(); renderTax(); renderAlloc(); renderReturns(); renderNotes(); renderGoals(); }
 
 function renderStats(){
   const t=totals();
@@ -1021,6 +1064,164 @@ function saveGoal(){
   }
   closeModals(); queueSave();
 }
+
+/* ---------- returns / XIRR ---------- */
+function xirrCalc(flows){
+  if(!flows || flows.length<2) return null;
+  if(!flows.some(f=>f[1]>0) || !flows.some(f=>f[1]<0)) return null;
+  const d0=flows.reduce((m,f)=>f[0]<m?f[0]:m, flows[0][0]);
+  const base=new Date(d0+"T00:00:00").getTime();
+  const yrs=d=>(new Date(d+"T00:00:00").getTime()-base)/(365*864e5);
+  const npv=r=>flows.reduce((s,f)=>s+f[1]/Math.pow(1+r,yrs(f[0])),0);
+  let lo=-0.9999, hi=10;
+  const nlo=npv(lo), nhi=npv(hi);
+  if(!isFinite(nlo)||!isFinite(nhi)||nlo*nhi>0) return null;
+  for(let i=0;i<200;i++){ const mid=(lo+hi)/2; if(npv(lo)*npv(mid)<=0) hi=mid; else lo=mid; }
+  return (lo+hi)/2;
+}
+function cflSegments(){ return (data.cashflows&&data.cashflows.segments)||{}; }
+function cflItems(){ return (data.cashflows&&data.cashflows.items)||[]; }
+function segNames(){
+  const fromMeta=Object.keys(cflSegments());
+  const fromItems=[...new Set(cflItems().map(i=>i.segment))];
+  return [...new Set([...fromMeta,...fromItems])];
+}
+function segTerminal(name){
+  const meta=cflSegments()[name]||{};
+  return (meta.assetIds||[]).reduce((s,id)=>{ const a=data.assets.find(x=>x.id===id); return s+(a?(+a.current||0):0); },0);
+}
+function segFlows(names){
+  const list=Array.isArray(names)?names:[names];
+  const today=new Date().toISOString().slice(0,10);
+  const fl=cflItems().filter(i=>list.includes(i.segment)).map(i=>[i.date,+i.amount||0]);
+  const term=list.reduce((s,n)=>s+segTerminal(n),0);
+  if(term>0) fl.push([today,term]);
+  return fl;
+}
+function pctTxt(r){ return r===null||r===undefined?"—":(r>=0?"+":"")+(r*100).toFixed(2)+"%"; }
+function setXr(id,r){ const el=document.getElementById(id); if(!el) return;
+  el.textContent=pctTxt(r); el.className="val "+(r===null?"":(r>=0?"pos":"neg")); }
+
+function renderReturns(){
+  if(!document.getElementById("xrAll")) return;
+  const names=segNames();
+  const retNames=names.filter(n=>/EPF|NPS|Retire/i.test(n));
+  const mfNames=names.filter(n=>/Mutual/i.test(n));
+  const eqNames=names.filter(n=>/Equity|Stock/i.test(n));
+
+  const all=xirrCalc(segFlows(names));
+  setXr("xrAll",all);
+  setXr("xrMF",mfNames.length?xirrCalc(segFlows(mfNames)):null);
+  setXr("xrEq",eqNames.length?xirrCalc(segFlows(eqNames)):null);
+  setXr("xrRet",retNames.length?xirrCalc(segFlows(retNames)):null);
+  const invIn=cflItems().reduce((s,i)=>s+(i.amount<0?-i.amount:0),0);
+  const termAll=names.reduce((s,n)=>s+segTerminal(n),0);
+  const mfTerm=mfNames.reduce((s,n)=>s+segTerminal(n),0);
+  const eqTerm=eqNames.reduce((s,n)=>s+segTerminal(n),0);
+  const retTerm=retNames.reduce((s,n)=>s+segTerminal(n),0);
+  document.getElementById("xrMFsub").textContent=mfNames.length?inr(mfTerm)+" held":"";
+  document.getElementById("xrEqsub").textContent=eqNames.length?(eqTerm>0?inr(eqTerm)+" held":"fully exited"):"";
+  document.getElementById("xrRetsub").textContent=retNames.length?inr(retTerm)+" held":"";
+
+  let h='<tr><th>Segment</th><th class="num">Put in</th><th class="num">Taken out</th><th class="num">Current value</th><th class="num">XIRR</th><th>What limits this</th></tr>';
+  names.forEach(n=>{
+    const it=cflItems().filter(i=>i.segment===n);
+    const put=it.reduce((s,i)=>s+(i.amount<0?-i.amount:0),0);
+    const out=it.reduce((s,i)=>s+(i.amount>0?i.amount:0),0);
+    const term=segTerminal(n);
+    const r=xirrCalc(segFlows(n));
+    const lim=(cflSegments()[n]&&cflSegments()[n].limits)||"";
+    h+='<tr><td><b>'+esc(n)+'</b></td><td class="num">'+inr(put)+'</td><td class="num">'+(out?inr(out):"—")+'</td>'+
+       '<td class="num"><b>'+(term?inr(term):"—")+'</b></td>'+
+       '<td class="num '+(r===null?"":(r>=0?"pos":"neg"))+'"><b>'+pctTxt(r)+'</b></td>'+
+       '<td style="font-size:11px;color:var(--muted);max-width:280px">'+esc(lim)+'</td></tr>';
+  });
+  h+='<tr><td><b>Overall</b></td><td class="num"><b>'+inr(invIn)+'</b></td>'+
+     '<td class="num">'+inr(cflItems().reduce((s,i)=>s+(i.amount>0?i.amount:0),0))+'</td>'+
+     '<td class="num"><b>'+inr(termAll)+'</b></td>'+
+     '<td class="num '+(all===null?"":(all>=0?"pos":"neg"))+'"><b>'+pctTxt(all)+'</b></td><td></td></tr>';
+  document.getElementById("xrTable").innerHTML=h;
+
+  const nb=document.getElementById("xrNote");
+  if(!cflItems().length){
+    nb.innerHTML="<b>No cash flows recorded yet.</b> XIRR needs dated money-in and money-out entries. Add them with “+ Add Cash Flow” below, or ask Claude to seed them from your Excel ledger.";
+  } else {
+    nb.innerHTML="<b>What this measures.</b> Investments only — mutual funds, equity, EPF and NPS. Cash and savings are excluded, because idle money has no return and would only drag the figure down. "+
+      "A segment reading near zero usually means its value has not been marked up rather than that it earned nothing: EPF credits interest once a year, and NPS here carries whatever value was last verified.";
+  }
+
+  let c='<tr><th>Date</th><th>Segment</th><th>Note</th><th class="num">Amount</th><th></th></tr>';
+  const rows=[...cflItems()].sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,60);
+  if(!rows.length) c+='<tr><td class="empty" colspan="5">Nothing recorded yet.</td></tr>';
+  rows.forEach(i=>{
+    c+='<tr><td style="white-space:nowrap">'+dmy(i.date)+'</td><td><span class="cat-chip">'+esc(i.segment)+'</span></td>'+
+       '<td style="font-size:12px">'+esc(i.note||"")+'</td>'+
+       '<td class="num '+(i.amount<0?"neg":"pos")+'">'+(i.amount<0?"−":"+")+inr(Math.abs(i.amount))+'</td>'+
+       '<td class="row-actions"><button onclick="delCfl(\''+i.id+'\')">&#10005;</button></td></tr>';
+  });
+  if(cflItems().length>60) c+='<tr><td class="empty" colspan="5">Showing the 60 most recent of '+cflItems().length+' entries.</td></tr>';
+  document.getElementById("cflTable").innerHTML=c;
+
+  const sn=[...(data.snapshots||[])].sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+  let t='<tr><th>Date</th><th class="num">Assets</th><th class="num">Liabilities</th><th class="num">Net Worth</th><th>Source</th><th></th></tr>';
+  if(!sn.length) t+='<tr><td class="empty" colspan="6">No snapshots yet.</td></tr>';
+  sn.slice(0,40).forEach(x=>{
+    t+='<tr><td style="white-space:nowrap">'+dmy(x.date)+'</td><td class="num">'+inr(x.assets)+'</td>'+
+       '<td class="num neg">'+inr(x.liabilities)+'</td><td class="num"><b>'+inr(x.netWorth)+'</b></td>'+
+       '<td><span class="cat-chip">'+(x.manual?"Manual":"Auto")+'</span></td>'+
+       '<td class="row-actions"><button onclick="delSnap(\''+x.date+'\')">&#10005;</button></td></tr>';
+  });
+  document.getElementById("snapTable").innerHTML=t;
+}
+
+/* ---------- snapshot entry ---------- */
+function openSnapModal(){
+  const t=totals();
+  document.getElementById("sDate").value=new Date().toISOString().slice(0,10);
+  document.getElementById("sAssets").value=t.assets.toFixed(2);
+  document.getElementById("sLiab").value=t.liab.toFixed(2);
+  document.getElementById("sErr").textContent="";
+  document.getElementById("snapModal").classList.remove("hidden");
+}
+function saveSnap(){
+  const d=document.getElementById("sDate").value;
+  const a=parseFloat(document.getElementById("sAssets").value);
+  const l=parseFloat(document.getElementById("sLiab").value);
+  const err=document.getElementById("sErr");
+  if(!d){ err.textContent="Pick a date"; return; }
+  if(isNaN(a)||isNaN(l)){ err.textContent="Both amounts are required"; return; }
+  data.snapshots=(data.snapshots||[]).filter(x=>x.date!==d);
+  data.snapshots.push({date:d,assets:a,liabilities:l,netWorth:a-l,manual:true});
+  data.snapshots.sort((x,y)=>(x.date||"").localeCompare(y.date||""));
+  closeModals(); queueSave();
+}
+function delSnap(date){ if(confirm("Delete the snapshot for "+dmy(date)+"?")){ data.snapshots=(data.snapshots||[]).filter(x=>x.date!==date); queueSave(); } }
+
+/* ---------- cash flow entry ---------- */
+function openCflModal(){
+  const names=segNames();
+  const sel=document.getElementById("cflSeg");
+  sel.innerHTML=(names.length?names:["Mutual Fund","Equity","EPF","NPS"]).map(n=>"<option>"+esc(n)+"</option>").join("");
+  document.getElementById("cflDate").value=new Date().toISOString().slice(0,10);
+  document.getElementById("cflAmt").value="";
+  document.getElementById("cflNote").value="";
+  document.getElementById("cflErr").textContent="";
+  document.getElementById("cflModal").classList.remove("hidden");
+}
+function saveCfl(){
+  const d=document.getElementById("cflDate").value;
+  const amt=Math.abs(parseFloat(document.getElementById("cflAmt").value));
+  const err=document.getElementById("cflErr");
+  if(!d){ err.textContent="Pick a date"; return; }
+  if(isNaN(amt)||amt<=0){ err.textContent="Enter a positive amount — direction is set above"; return; }
+  const dir=document.getElementById("cflDir").value;
+  data.cashflows.items.push({id:"cf-"+uid(), date:d, segment:document.getElementById("cflSeg").value,
+    amount: dir==="in" ? -amt : amt, note:document.getElementById("cflNote").value.trim()});
+  data.cashflows.items.sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  closeModals(); queueSave();
+}
+function delCfl(id){ if(confirm("Delete this cash flow?")){ data.cashflows.items=cflItems().filter(x=>x.id!==id); queueSave(); } }
+
 function exportJson(){
   const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
   const a=document.createElement("a");
