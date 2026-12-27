@@ -100,7 +100,7 @@ svg{display:block;width:100%;overflow:visible}svg text{font:500 13px var(--txt);
 </style>
 </head>
 <body>
-<div id="gate" class="gate" hidden><form id="gf"><h1>Networth Dashboard</h1><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"><button>Open dashboard</button><p id="ge" role="alert"></p></form></div>
+<div id="gate" class="gate" hidden><form id="gf"><h1>Networth Dashboard</h1><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"><div id="cx" hidden><label for="tk">GitHub key</label><input id="tk" type="password" autocomplete="off" style="width:100%;margin-block:6px 8px"><p style="font-size:15px">This browser needs your GitHub key once. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create one on GitHub</a>: choose Only select repositories, pick networth-data, and set Contents to Read and write. It is stored only in this browser, locked with your password.</p></div><button>Open dashboard</button><p id="ge" role="alert"></p></form></div>
 <div id="app" hidden>
 <div class="top"><div class="w">
  <div class="bar"><h1>Networth Dashboard</h1><div class="r"><a id="edit" href="https://arpit484.github.io/networth-tracker/">Edit data</a><button id="theme" type="button">Light or dark</button></div></div>
@@ -246,15 +246,18 @@ const root=document.documentElement;{const t=mem.get('theme');if(t&&!BOOT)root.d
 $('theme').onclick=()=>{const d=root.dataset.theme?root.dataset.theme=='dark':matchMedia('(prefers-color-scheme:dark)').matches;root.dataset.theme=d?'light':'dark';mem.set('theme',root.dataset.theme)};
 function start(d){prep(d);$('gate').hidden=true;$('app').hidden=false;hero();const h=location.hash.slice(1);show(V[h]?h:'Overview');let w=innerWidth;addEventListener('resize',()=>{if(innerWidth!=w){w=innerWidth;hero();if(tab=='Plan')drawPlan();if(tab=='Tax')drawSlab()}})}
 /* site copy: same password and saved connection as the tracker page, read only */
-async function unlock(pw){
+async function unlock(pw,tk){
  const te=new TextEncoder(),h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode(pw)))].map(b=>b.toString(16).padStart(2,'0')).join('');
  if(h!=PWH)throw Error('That password is not right. Try again.');
- const c=localStorage.getItem('nwt_cfg');if(!c)throw Error('CONNECT');
- const{s,i,c:ct}=JSON.parse(c),k=await crypto.subtle.deriveKey({name:'PBKDF2',salt:new Uint8Array(s),iterations:150000,hash:'SHA-256'},await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['decrypt']);
- const g=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(i)},k,new Uint8Array(ct))));
+ const ask=m=>Object.assign(Error(m),{ask:1}),key=async s=>crypto.subtle.deriveKey({name:'PBKDF2',salt:s,iterations:150000,hash:'SHA-256'},await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ let g={user:location.hostname.split('.')[0],repo:'networth-data',token:tk};
+ if(!tk)try{const{s,i,c}=JSON.parse(localStorage.getItem('nwt_cfg'));g=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(i)},await key(new Uint8Array(s)),new Uint8Array(c))))}catch(e){throw ask('Password is right. Now connect this browser to GitHub.')}
  const r=await fetch(`https://api.github.com/repos/${g.user}/${g.repo}/contents/data.json?t=${Date.now()}`,{headers:{Authorization:'Bearer '+g.token,Accept:'application/vnd.github.raw+json'}});
- if(!r.ok)throw Error(r.status==401?'Your GitHub token has expired. Renew it on the tracker page.':'GitHub did not return your data (error '+r.status+'). Try again.');return r.json()}
-if(BOOT)start(BOOT);else{$('gate').hidden=false;$('edit').href='./';$('gf').onsubmit=async e=>{e.preventDefault();$('ge').textContent='Opening\u2026';try{start(await unlock($('pw').value))}catch(x){$('ge').innerHTML=x.message=='CONNECT'?'This browser is not connected yet. Set it up once on the <a href="./">tracker page</a>, then come back.':esc(x.message)}}}
+ if([401,403,404].includes(r.status))throw ask(r.status==401?'GitHub did not accept this key. It may have expired. Paste a new one.':'This key cannot open networth-data. Check that the repository is selected and Contents is allowed.');
+ if(!r.ok)throw Error('GitHub did not return your data (error '+r.status+'). Try again.');const d=await r.json();
+ if(tk){const s=crypto.getRandomValues(new Uint8Array(16)),i=crypto.getRandomValues(new Uint8Array(12)),c=await crypto.subtle.encrypt({name:'AES-GCM',iv:i},await key(s),te.encode(JSON.stringify(g)));localStorage.setItem('nwt_cfg',JSON.stringify({s:[...s],i:[...i],c:[...new Uint8Array(c)]}))}
+ return d}
+if(BOOT)start(BOOT);else{$('gate').hidden=false;$('edit').href='./';$('gf').onsubmit=async e=>{e.preventDefault();$('ge').textContent='Opening\u2026';try{start(await unlock($('pw').value,$('tk').value.trim()))}catch(x){$('ge').textContent=x.message;if(x.ask){$('cx').hidden=false;$('tk').focus()}}}}
 </script>
 </body>
 </html>
